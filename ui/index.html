@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Draw on Screen — Settings</title>
+  <link rel="stylesheet" href="css/main.css" />
+</head>
+<body>
+  <main class="app">
+    <header class="hero">
+      <div class="logo">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 20l4-1L19 8a2.1 2.1 0 0 0-3-3L5 16l-1 4z" />
+          <path d="M14 7l3 3" />
+        </svg>
+      </div>
+      <div>
+        <h1>Draw on Screen</h1>
+        <p class="subtitle">Annotate your screen live, or capture &amp; mark up screenshots.</p>
+      </div>
+    </header>
+
+    <section class="card">
+      <div class="card-row">
+        <div>
+          <h2>Global shortcut</h2>
+          <p class="muted">Toggle Live Draw mode from anywhere.</p>
+        </div>
+        <div class="hotkey-box">
+          <div id="hotkey-display" class="kbd-combo" aria-live="polite"></div>
+          <button id="record-btn" class="btn ghost">Change</button>
+        </div>
+      </div>
+      <p id="status" class="status" hidden></p>
+    </section>
+
+    <button id="start-btn" class="btn primary big">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 20l4-1L19 8a2.1 2.1 0 0 0-3-3L5 16l-1 4z" />
+        <path d="M14 7l3 3" />
+      </svg>
+      Start Drawing
+    </button>
+
+    <section class="tips">
+      <h3>Quick guide</h3>
+      <ul>
+        <li><b>Pen, shapes, arrows</b> — pick a tool from the floating toolbar.</li>
+        <li><b>Capture</b> — freeze the screen, annotate, then copy or save.</li>
+        <li><b>ESC</b> — exit drawing &amp; return to the tray.</li>
+        <li>Closing this window keeps the app running in the <b>system tray</b>.</li>
+      </ul>
+    </section>
+  </main>
+
+  <script src="js/main.js"></script>
+</body>
+</html>

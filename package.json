@@ -1,0 +1,14 @@
+{
+  "name": "draw-on-screen",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Desktop Screen Drawing & Capture Application",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.0.0"
+  }
+}

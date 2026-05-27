@@ -1,0 +1,243 @@
+:root {
+  --accent: #2f6bff;
+  --accent-soft: rgba(47, 107, 255, 0.22);
+  --panel: rgba(28, 30, 38, 0.62);
+  --panel-solid: rgba(28, 30, 38, 0.96);
+  --ink: #f2f4f8;
+  --ink-dim: #aab2c2;
+  --divider: rgba(255, 255, 255, 0.12);
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+html,
+body {
+  margin: 0;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: transparent;
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+/* Frozen screenshot (Capture Mode background) */
+#shot {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  display: none;
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+body.capture #shot {
+  display: block;
+}
+
+/* Drawing surface */
+#board {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+/* Faint dim layer so the user knows draw mode is active (live mode only) */
+body.live #board {
+  background: rgba(0, 0, 0, 0.04);
+}
+
+/* Onboarding hint */
+#hint {
+  position: fixed;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: var(--panel-solid);
+  color: var(--ink);
+  font-size: 12.5px;
+  letter-spacing: 0.2px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  transition: opacity 0.35s ease;
+  pointer-events: none;
+  z-index: 20;
+}
+#hint b {
+  color: var(--accent);
+  font-weight: 600;
+}
+#hint.show {
+  opacity: 0.95;
+}
+
+/* ---------------- Floating toolbar ---------------- */
+#toolbar {
+  position: fixed;
+  left: 50%;
+  top: 64px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 16px;
+  background: var(--panel);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.42), 0 2px 8px rgba(0, 0, 0, 0.3);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  opacity: 0.9;
+  transition: opacity 0.18s ease, background 0.18s ease;
+  z-index: 30;
+}
+#toolbar:hover {
+  opacity: 1;
+  background: var(--panel-solid);
+}
+
+.group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.divider {
+  width: 1px;
+  height: 24px;
+  margin: 0 4px;
+  background: var(--divider);
+}
+
+/* Buttons */
+.tool,
+.grip {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, transform 0.06s ease;
+}
+.tool:hover,
+.grip:hover {
+  background: rgba(255, 255, 255, 0.10);
+}
+.tool:active {
+  transform: scale(0.93);
+}
+.tool.active {
+  background: var(--accent-soft);
+  color: #cfe0ff;
+  box-shadow: inset 0 0 0 1px rgba(120, 160, 255, 0.5);
+}
+
+.grip {
+  cursor: grab;
+  color: var(--ink-dim);
+}
+.grip:active {
+  cursor: grabbing;
+}
+
+.tool svg,
+.grip svg {
+  width: 21px;
+  height: 21px;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+.grip svg circle {
+  fill: currentColor;
+  stroke: none;
+}
+
+/* Action buttons get tinted accents */
+.action.capture:hover { background: rgba(47, 107, 255, 0.28); color: #cfe0ff; }
+.action.copy:hover    { background: rgba(52, 199, 120, 0.26); color: #c7f4d8; }
+.action.save:hover    { background: rgba(255, 169, 64, 0.26); color: #ffe3b8; }
+.exit:hover           { background: rgba(255, 69, 69, 0.30); color: #ffd0d0; }
+
+/* Color swatch */
+.swatch {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  border-radius: 11px;
+}
+.swatch:hover {
+  background: rgba(255, 255, 255, 0.10);
+}
+.swatch input[type="color"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.swatch-ring {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #ff3b30;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85), 0 1px 4px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+
+/* Stroke-width slider */
+.size-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 0 4px;
+  height: 38px;
+}
+.size-wrap input[type="range"] {
+  width: 72px;
+  height: 4px;
+  -webkit-appearance: none;
+  appearance: none;
+  background: rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  outline: none;
+  cursor: pointer;
+}
+.size-wrap input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+}
+#size-label {
+  width: 16px;
+  font-size: 12px;
+  color: var(--ink-dim);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+[hidden] {
+  display: none !important;
+}

@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "PowerShell(Set-Location \"c:\\\\Users\\\\Admin\\\\Documents\\\\02_Project\\\\01_Repository\\\\209.DrawOnScreen_Tauri\\\\src-tauri\"; cargo build 2>&1 | Out-File -FilePath \"$env:TEMP\\\\dos_build.log\" -Encoding utf8; Write-Output \"EXITCODE=$LASTEXITCODE\"; Get-Content \"$env:TEMP\\\\dos_build.log\" -Tail 40)"
+    ]
+  }
+}
