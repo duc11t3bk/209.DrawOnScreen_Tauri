@@ -1,29 +1,32 @@
-// Settings window: shows the global hotkey, lets the user re-bind it,
-// and starts Live-Draw mode.
+// Settings window: shows both global hotkeys, lets the user re-bind each,
+// and starts Live-Draw or Screen-Capture mode.
 const { invoke } = window.__TAURI__.core;
 
-const display = document.getElementById("hotkey-display");
-const recordBtn = document.getElementById("record-btn");
-const startBtn = document.getElementById("start-btn");
+const displays = {
+  draw: document.getElementById("hotkey-draw"),
+  capture: document.getElementById("hotkey-capture"),
+};
 const statusEl = document.getElementById("status");
 
 let recording = false;
+let recordTarget = null;
+let recordBtn = null;
 
-// ---- Render a "Ctrl+Shift+D" string as keycap chips ----
-function renderHotkey(combo) {
-  display.innerHTML = "";
-  const parts = combo.split("+");
-  parts.forEach((part, i) => {
+// Render a "Ctrl+Shift+D" string as keycap chips into a target element.
+function renderHotkey(target, combo) {
+  const el = displays[target];
+  el.innerHTML = "";
+  combo.split("+").forEach((part, i) => {
     if (i > 0) {
       const plus = document.createElement("span");
       plus.className = "kbd-plus";
       plus.textContent = "+";
-      display.appendChild(plus);
+      el.appendChild(plus);
     }
     const kbd = document.createElement("span");
     kbd.className = "kbd";
     kbd.textContent = part;
-    display.appendChild(kbd);
+    el.appendChild(kbd);
   });
 }
 
@@ -35,7 +38,7 @@ function setStatus(msg, kind) {
   setStatus._t = setTimeout(() => (statusEl.hidden = true), 3200);
 }
 
-// ---- Map a keydown event to a global-shortcut string ----
+// Map a keydown event to a global-shortcut string.
 const MOD_CODES = new Set([
   "ControlLeft", "ControlRight", "ShiftLeft", "ShiftRight",
   "AltLeft", "AltRight", "MetaLeft", "MetaRight",
@@ -43,7 +46,6 @@ const MOD_CODES = new Set([
 
 function eventToCombo(e) {
   if (MOD_CODES.has(e.code) || e.key === "Escape") return null;
-
   const mods = [];
   if (e.ctrlKey) mods.push("Ctrl");
   if (e.altKey) mods.push("Alt");
@@ -54,18 +56,20 @@ function eventToCombo(e) {
   let key = e.code;
   if (key.startsWith("Key")) key = key.slice(3); // KeyD -> D
   else if (key.startsWith("Digit")) key = key.slice(5); // Digit1 -> 1
-  // F1..F12, ArrowUp, Space, Enter, etc. are passed through as-is.
-
   return [...mods, key].join("+");
 }
 
-// ---- Hotkey recorder ----
-recordBtn.addEventListener("click", () => {
-  if (recording) return;
-  recording = true;
-  recordBtn.textContent = "Press keys…";
-  display.classList.add("recording");
-  window.addEventListener("keydown", onRecordKey, true);
+// Hotkey recorders
+document.querySelectorAll(".btn.ghost[data-target]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    if (recording) return;
+    recording = true;
+    recordTarget = btn.dataset.target;
+    recordBtn = btn;
+    btn.textContent = "Press keys…";
+    displays[recordTarget].classList.add("recording");
+    window.addEventListener("keydown", onRecordKey, true);
+  });
 });
 
 async function onRecordKey(e) {
@@ -76,34 +80,40 @@ async function onRecordKey(e) {
     return;
   }
   const combo = eventToCombo(e);
-  if (!combo) return; // wait for a full modifier+key combo
+  if (!combo) return;
 
+  const target = recordTarget;
   stopRecording();
   try {
-    await invoke("set_hotkey", { hotkey: combo });
-    renderHotkey(combo);
-    setStatus(`Shortcut updated to ${combo}`, "ok");
+    await invoke("set_hotkey", { which: target, hotkey: combo });
+    renderHotkey(target, combo);
+    setStatus(`${target === "draw" ? "Live Draw" : "Screen Capture"} shortcut set to ${combo}`, "ok");
   } catch (err) {
     setStatus(String(err), "err");
   }
 }
 
 function stopRecording() {
+  if (recordBtn) recordBtn.textContent = "Change";
+  if (recordTarget) displays[recordTarget].classList.remove("recording");
   recording = false;
-  recordBtn.textContent = "Change";
-  display.classList.remove("recording");
+  recordTarget = null;
+  recordBtn = null;
   window.removeEventListener("keydown", onRecordKey, true);
 }
 
-// ---- Start drawing ----
-startBtn.addEventListener("click", () => invoke("start_overlay"));
+// Action buttons
+document.getElementById("start-btn").addEventListener("click", () => invoke("start_overlay"));
+document.getElementById("capture-btn").addEventListener("click", () => invoke("start_capture"));
 
-// ---- Init ----
+// Init
 (async () => {
   try {
     const s = await invoke("get_settings");
-    renderHotkey(s.hotkey || "Ctrl+Shift+D");
+    renderHotkey("draw", s.hotkey || "Ctrl+Shift+D");
+    renderHotkey("capture", s.capture_hotkey || "Ctrl+Shift+S");
   } catch (err) {
-    renderHotkey("Ctrl+Shift+D");
+    renderHotkey("draw", "Ctrl+Shift+D");
+    renderHotkey("capture", "Ctrl+Shift+S");
   }
 })();

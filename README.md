@@ -6,11 +6,11 @@ A lightweight Windows desktop app (Rust + **Tauri v2**) for **live screen annota
 
 | Module | Capability |
 |--------|------------|
-| **Live Draw** | Global hotkey (`Ctrl+Shift+D` by default) toggles a transparent, always-on-top, full-screen drawing canvas. |
-| **Tools** | Pen (free-hand, smoothed), Rectangle, Ellipse/Circle, Line, Arrow, Undo (`Ctrl+Z`), Clear All. Color picker + stroke width. Hold **Shift** to constrain. |
-| **Capture** | One click freezes a screenshot of the primary monitor, then you annotate on top of it. |
-| **Export** | **Copy to Clipboard** (as an image) or **Save to Disk** (`.png` / `.jpg`). |
-| **System Tray** | Left-click → open settings. Right-click → *Open / Settings*, *Start Drawing*, *Exit*. Closing the window minimizes to tray. |
+| **Live Draw** | Global hotkey (`Ctrl+Shift+D` by default) toggles a transparent, always-on-top drawing canvas across **all monitors**. |
+| **Tools** | Pen (smoothed), **Highlighter**, **Text**, Rectangle, Ellipse/Circle, Line, Arrow, Undo (`Ctrl+Z`), Clear All. Color picker + stroke/text size. Hold **Shift** to constrain. |
+| **Capture** | Own global hotkey (`Ctrl+Shift+S` by default) **and** a button in the settings window. Freezes a screenshot of the **whole virtual desktop (multi-monitor)**, then you **drag a rectangular region**; only after the region is chosen does the annotation toolbar appear. Press **Enter** to grab the full screen. |
+| **Export** | **Copy to Clipboard** (image) or **Save to Disk** (`.png` / `.jpg`) — exports just the selected region + annotations. **Reselect** button to pick a new region. |
+| **System Tray** | Left-click → open settings. Right-click → *Open / Settings*, *Start Drawing*, *Screen Capture*, *Exit*. Closing the window minimizes to tray. |
 | **UI** | Frameless, blurred, draggable floating toolbar with vector icons (Fluent-inspired). |
 
 ## Prerequisites
@@ -59,6 +59,7 @@ src-tauri/
   screenshot + annotations at native resolution before copy/save.
 
 ## Known limitations
-- Screenshot/overlay target the **primary monitor** only (multi-monitor not yet handled).
+- Multi-monitor capture composites all displays into one virtual-desktop image. This is exact
+  for **uniform display scaling**; mixed per-monitor DPI may introduce minor offsets.
 - Live drawings are cleared when entering capture mode (the screenshot intentionally excludes
   the annotation layer, per spec).

@@ -24,30 +24,51 @@
     <section class="card">
       <div class="card-row">
         <div>
-          <h2>Global shortcut</h2>
-          <p class="muted">Toggle Live Draw mode from anywhere.</p>
+          <h2>Live Draw shortcut</h2>
+          <p class="muted">Toggle the drawing overlay from anywhere.</p>
         </div>
         <div class="hotkey-box">
-          <div id="hotkey-display" class="kbd-combo" aria-live="polite"></div>
-          <button id="record-btn" class="btn ghost">Change</button>
+          <div id="hotkey-draw" class="kbd-combo" aria-live="polite"></div>
+          <button class="btn ghost" data-target="draw">Change</button>
         </div>
       </div>
+
+      <div class="card-row row-sep">
+        <div>
+          <h2>Screen Capture shortcut</h2>
+          <p class="muted">Capture &amp; annotate the screen from anywhere.</p>
+        </div>
+        <div class="hotkey-box">
+          <div id="hotkey-capture" class="kbd-combo" aria-live="polite"></div>
+          <button class="btn ghost" data-target="capture">Change</button>
+        </div>
+      </div>
+
       <p id="status" class="status" hidden></p>
     </section>
 
-    <button id="start-btn" class="btn primary big">
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M4 20l4-1L19 8a2.1 2.1 0 0 0-3-3L5 16l-1 4z" />
-        <path d="M14 7l3 3" />
-      </svg>
-      Start Drawing
-    </button>
+    <div class="actions">
+      <button id="start-btn" class="btn primary big">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 20l4-1L19 8a2.1 2.1 0 0 0-3-3L5 16l-1 4z" />
+          <path d="M14 7l3 3" />
+        </svg>
+        Start Drawing
+      </button>
+      <button id="capture-btn" class="btn accent big">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" />
+          <circle cx="12" cy="13" r="3.2" />
+        </svg>
+        Screen Capture
+      </button>
+    </div>
 
     <section class="tips">
       <h3>Quick guide</h3>
       <ul>
-        <li><b>Pen, shapes, arrows</b> — pick a tool from the floating toolbar.</li>
-        <li><b>Capture</b> — freeze the screen, annotate, then copy or save.</li>
+        <li><b>Pen, highlighter, text, shapes, arrows</b> — pick a tool from the floating toolbar.</li>
+        <li><b>Capture</b> — freeze the screen, <b>drag a region</b>, then annotate, copy or save.</li>
         <li><b>ESC</b> — exit drawing &amp; return to the tray.</li>
         <li>Closing this window keeps the app running in the <b>system tray</b>.</li>
       </ul>

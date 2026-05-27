@@ -80,6 +80,11 @@ h1 {
   justify-content: space-between;
   gap: 16px;
 }
+.row-sep {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
 h2 {
   margin: 0;
   font-size: 15px;
@@ -157,6 +162,19 @@ h2 {
   box-shadow: 0 8px 20px rgba(47, 107, 255, 0.3);
 }
 .btn.primary:hover { background: var(--accent-dark); }
+
+.btn.accent {
+  background: #e9eefc;
+  color: var(--accent-dark);
+  border-color: #d4deff;
+}
+.btn.accent:hover { background: #dde6ff; }
+
+.actions {
+  display: flex;
+  gap: 10px;
+}
+.actions .btn.big { flex: 1; }
 
 .btn.big {
   display: flex;

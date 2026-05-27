@@ -238,6 +238,67 @@ body.live #board {
   font-variant-numeric: tabular-nums;
 }
 
+/* ---------------- Region selection (Capture Mode) ---------------- */
+#dim {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: none;
+  pointer-events: none;
+  z-index: 5;
+}
+
+#selection {
+  position: fixed;
+  display: none;
+  border: 1.5px solid #2f6bff;
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+  z-index: 6;
+}
+/* small corner ticks */
+#selection::before,
+#selection::after {
+  content: "";
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border: 2px solid #fff;
+}
+#selection::before { top: -2px; left: -2px; border-right: none; border-bottom: none; }
+#selection::after { bottom: -2px; right: -2px; border-left: none; border-top: none; }
+
+#sizetag {
+  position: fixed;
+  display: none;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  pointer-events: none;
+  z-index: 7;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+
+/* live text editor */
+.text-editor {
+  position: fixed;
+  margin: 0;
+  padding: 1px 2px;
+  background: transparent;
+  border: 1px dashed rgba(47, 107, 255, 0.9);
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  white-space: pre;
+  line-height: 1.2;
+  z-index: 25;
+  min-width: 6px;
+}
+
 [hidden] {
   display: none !important;
 }

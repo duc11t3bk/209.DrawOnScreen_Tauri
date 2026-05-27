@@ -2,12 +2,13 @@
 //!
 //! Responsibilities:
 //!   * System-tray integration (open settings, start drawing, exit).
-//!   * Global hotkey to toggle the transparent full-screen drawing overlay.
-//!   * Screenshot capture of the primary monitor (excluding our overlay).
+//!   * Two global hotkeys: toggle Live-Draw overlay, and start Screen Capture.
+//!   * Multi-monitor screenshot (composited across the whole virtual desktop).
 //!   * Copy an annotated image to the clipboard / save it to disk.
-//!   * Persist user settings (the hotkey) to the app config directory.
+//!   * Persist user settings (the hotkeys) to the app config directory.
 
 use std::path::PathBuf;
+use std::str::FromStr;
 use std::sync::Mutex;
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
@@ -16,35 +17,49 @@ use tauri::{
     image::Image,
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl,
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_dialog::DialogExt;
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 const OVERLAY_LABEL: &str = "overlay";
 const MAIN_LABEL: &str = "main";
-const DEFAULT_HOTKEY: &str = "Ctrl+Shift+D";
+const DEFAULT_DRAW_HOTKEY: &str = "Ctrl+Shift+D";
+const DEFAULT_CAPTURE_HOTKEY: &str = "Ctrl+Shift+S";
 
 // ---------------------------------------------------------------------------
 // Settings
 // ---------------------------------------------------------------------------
 
+fn default_draw_hotkey() -> String {
+    DEFAULT_DRAW_HOTKEY.to_string()
+}
+fn default_capture_hotkey() -> String {
+    DEFAULT_CAPTURE_HOTKEY.to_string()
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 struct Settings {
+    #[serde(default = "default_draw_hotkey")]
     hotkey: String,
+    #[serde(default = "default_capture_hotkey")]
+    capture_hotkey: String,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            hotkey: DEFAULT_HOTKEY.to_string(),
+            hotkey: default_draw_hotkey(),
+            capture_hotkey: default_capture_hotkey(),
         }
     }
 }
 
 struct AppState {
     settings: Mutex<Settings>,
+    draw_sc: Mutex<Option<Shortcut>>,
+    capture_sc: Mutex<Option<Shortcut>>,
 }
 
 fn settings_path(app: &AppHandle) -> PathBuf {
@@ -70,14 +85,26 @@ fn persist_settings(app: &AppHandle, settings: &Settings) {
 }
 
 // ---------------------------------------------------------------------------
-// Global hotkey
+// Global hotkeys
 // ---------------------------------------------------------------------------
 
-fn register_hotkey(app: &AppHandle, hotkey: &str) -> Result<(), String> {
+/// (Re)register both global shortcuts and remember the parsed values so the
+/// handler can tell which one fired.
+fn register_hotkeys(app: &AppHandle, settings: &Settings) -> Result<(), String> {
+    let draw = Shortcut::from_str(&settings.hotkey)
+        .map_err(|e| format!("Invalid draw shortcut '{}': {e}", settings.hotkey))?;
+    let capture = Shortcut::from_str(&settings.capture_hotkey)
+        .map_err(|e| format!("Invalid capture shortcut '{}': {e}", settings.capture_hotkey))?;
+
     let gs = app.global_shortcut();
     let _ = gs.unregister_all();
-    gs.register(hotkey)
-        .map_err(|e| format!("Invalid or unavailable shortcut '{hotkey}': {e}"))
+    gs.register(draw).map_err(|e| e.to_string())?;
+    gs.register(capture).map_err(|e| e.to_string())?;
+
+    let st = app.state::<AppState>();
+    *st.draw_sc.lock().unwrap() = Some(draw);
+    *st.capture_sc.lock().unwrap() = Some(capture);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -85,8 +112,7 @@ fn register_hotkey(app: &AppHandle, hotkey: &str) -> Result<(), String> {
 // ---------------------------------------------------------------------------
 
 /// Create the (initially hidden) transparent, always-on-top, frameless overlay
-/// window covering the primary monitor. Built once at startup so toggling later
-/// is instantaneous and thread-safe.
+/// window. Built once at startup so toggling later is instant and thread-safe.
 fn build_overlay(app: &AppHandle) -> tauri::Result<()> {
     if app.get_webview_window(OVERLAY_LABEL).is_some() {
         return Ok(());
@@ -106,26 +132,50 @@ fn build_overlay(app: &AppHandle) -> tauri::Result<()> {
         .focused(false)
         .build()?;
 
-    size_overlay_to_primary(&win);
+    size_overlay_to_virtual(&win);
     Ok(())
 }
 
-fn size_overlay_to_primary(win: &tauri::WebviewWindow) {
-    if let Ok(Some(monitor)) = win.primary_monitor() {
-        let pos = monitor.position();
-        let size = monitor.size();
-        let _ = win.set_position(PhysicalPosition::new(pos.x, pos.y));
-        let _ = win.set_size(PhysicalSize::new(size.width, size.height));
+/// Size and position the overlay to cover the entire virtual desktop
+/// (the bounding box of every monitor), enabling multi-monitor use.
+fn size_overlay_to_virtual(win: &WebviewWindow) {
+    let monitors = match win.available_monitors() {
+        Ok(m) if !m.is_empty() => m,
+        _ => {
+            if let Ok(Some(p)) = win.primary_monitor() {
+                let pos = p.position();
+                let size = p.size();
+                let _ = win.set_position(PhysicalPosition::new(pos.x, pos.y));
+                let _ = win.set_size(PhysicalSize::new(size.width, size.height));
+            }
+            return;
+        }
+    };
+
+    let (mut min_x, mut min_y) = (i32::MAX, i32::MAX);
+    let (mut max_x, mut max_y) = (i32::MIN, i32::MIN);
+    for m in &monitors {
+        let p = m.position();
+        let s = m.size();
+        min_x = min_x.min(p.x);
+        min_y = min_y.min(p.y);
+        max_x = max_x.max(p.x + s.width as i32);
+        max_y = max_y.max(p.y + s.height as i32);
     }
+
+    let _ = win.set_position(PhysicalPosition::new(min_x, min_y));
+    let _ = win.set_size(PhysicalSize::new(
+        (max_x - min_x) as u32,
+        (max_y - min_y) as u32,
+    ));
 }
 
 fn show_overlay(app: &AppHandle) {
     if let Some(win) = app.get_webview_window(OVERLAY_LABEL) {
-        size_overlay_to_primary(&win);
+        size_overlay_to_virtual(&win);
         let _ = win.show();
         let _ = win.set_always_on_top(true);
         let _ = win.set_focus();
-        // Tell the frontend to reset to a clean Live-Draw session.
         let _ = win.emit("overlay:start", ());
     }
 }
@@ -146,6 +196,14 @@ fn toggle_overlay(app: &AppHandle) {
     }
 }
 
+/// Ask the overlay frontend to begin the screen-capture flow (screenshot +
+/// region selection). Works whether the overlay is currently shown or hidden.
+fn trigger_capture(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window(OVERLAY_LABEL) {
+        let _ = win.emit("overlay:capture", ());
+    }
+}
+
 fn show_main(app: &AppHandle) {
     if let Some(win) = app.get_webview_window(MAIN_LABEL) {
         let _ = win.show();
@@ -158,14 +216,13 @@ fn show_main(app: &AppHandle) {
 // Image helpers
 // ---------------------------------------------------------------------------
 
-/// Decode a `data:image/...;base64,XXXX` URL (or a bare base64 string) to bytes.
 fn decode_data_url(data: &str) -> Result<Vec<u8>, String> {
     let b64 = data.rsplit(',').next().unwrap_or(data);
     STANDARD.decode(b64).map_err(|e| e.to_string())
 }
 
 // ---------------------------------------------------------------------------
-// Tauri commands (callable from the frontend)
+// Tauri commands
 // ---------------------------------------------------------------------------
 
 #[derive(Serialize)]
@@ -175,47 +232,64 @@ struct CaptureResult {
     height: u32,
 }
 
-/// Hide the overlay, grab a screenshot of the primary monitor, then restore the
-/// overlay and return the screenshot as a PNG data URL.
+/// Hide the overlay, screenshot every monitor and composite them onto a single
+/// virtual-desktop image, then restore the overlay and return a PNG data URL.
 #[tauri::command]
 async fn capture_screen(app: AppHandle) -> Result<CaptureResult, String> {
     if let Some(win) = app.get_webview_window(OVERLAY_LABEL) {
         let _ = win.hide();
     }
-    // Give the compositor a moment to actually remove our (transparent) window.
+    // Let the compositor actually remove our (transparent) window first.
     std::thread::sleep(std::time::Duration::from_millis(140));
 
     let result = (|| -> Result<CaptureResult, String> {
         let monitors = xcap::Monitor::all().map_err(|e| e.to_string())?;
-        let monitor = monitors
-            .iter()
-            .find(|m| m.is_primary().unwrap_or(false))
-            .or_else(|| monitors.first())
-            .ok_or_else(|| "No monitor found".to_string())?;
+        if monitors.is_empty() {
+            return Err("No monitor found".to_string());
+        }
 
-        let captured = monitor.capture_image().map_err(|e| e.to_string())?;
-        let (width, height) = (captured.width(), captured.height());
+        // Virtual-desktop bounds (physical pixels).
+        let (mut min_x, mut min_y) = (i32::MAX, i32::MAX);
+        let (mut max_x, mut max_y) = (i32::MIN, i32::MIN);
+        for m in &monitors {
+            let x = m.x().map_err(|e| e.to_string())?;
+            let y = m.y().map_err(|e| e.to_string())?;
+            let w = m.width().map_err(|e| e.to_string())? as i32;
+            let h = m.height().map_err(|e| e.to_string())? as i32;
+            min_x = min_x.min(x);
+            min_y = min_y.min(y);
+            max_x = max_x.max(x + w);
+            max_y = max_y.max(y + h);
+        }
+        let (vw, vh) = ((max_x - min_x) as u32, (max_y - min_y) as u32);
 
-        // Decouple xcap's `image` version from ours by passing raw RGBA bytes.
-        let raw = captured.into_raw();
-        let buffer = image::RgbaImage::from_raw(width, height, raw)
-            .ok_or_else(|| "Invalid screenshot buffer".to_string())?;
+        let mut composite = image::RgbaImage::new(vw.max(1), vh.max(1));
+        for m in &monitors {
+            let x = m.x().map_err(|e| e.to_string())?;
+            let y = m.y().map_err(|e| e.to_string())?;
+            let shot = m.capture_image().map_err(|e| e.to_string())?;
+            let (iw, ih) = (shot.width(), shot.height());
+            // Decouple xcap's `image` version from ours via raw RGBA bytes.
+            let mono = image::RgbaImage::from_raw(iw, ih, shot.into_raw())
+                .ok_or_else(|| "Invalid screenshot buffer".to_string())?;
+            image::imageops::overlay(&mut composite, &mono, (x - min_x) as i64, (y - min_y) as i64);
+        }
 
         let mut png = std::io::Cursor::new(Vec::new());
-        image::DynamicImage::ImageRgba8(buffer)
+        image::DynamicImage::ImageRgba8(composite)
             .write_to(&mut png, image::ImageFormat::Png)
             .map_err(|e| e.to_string())?;
 
-        let data_url = format!("data:image/png;base64,{}", STANDARD.encode(png.get_ref()));
         Ok(CaptureResult {
-            data_url,
-            width,
-            height,
+            data_url: format!("data:image/png;base64,{}", STANDARD.encode(png.get_ref())),
+            width: vw,
+            height: vh,
         })
     })();
 
-    // Always restore the overlay, even if capture failed.
+    // Always restore the overlay, even on failure.
     if let Some(win) = app.get_webview_window(OVERLAY_LABEL) {
+        size_overlay_to_virtual(&win);
         let _ = win.show();
         let _ = win.set_always_on_top(true);
         let _ = win.set_focus();
@@ -273,7 +347,6 @@ async fn save_image(app: AppHandle, data: String) -> Result<bool, String> {
         .to_lowercase();
 
     match ext.as_str() {
-        // JPEG has no alpha channel — flatten to RGB first.
         "jpg" | "jpeg" => image::DynamicImage::ImageRgb8(img.to_rgb8())
             .save(&path)
             .map_err(|e| e.to_string())?,
@@ -287,23 +360,41 @@ fn get_settings(state: State<AppState>) -> Settings {
     state.settings.lock().unwrap().clone()
 }
 
+/// Update one hotkey (`which` = "draw" | "capture"), re-register both, persist.
 #[tauri::command]
-fn set_hotkey(app: AppHandle, state: State<AppState>, hotkey: String) -> Result<(), String> {
-    // Validate by actually (re)registering it.
-    register_hotkey(&app, &hotkey)?;
+fn set_hotkey(
+    app: AppHandle,
+    state: State<AppState>,
+    which: String,
+    hotkey: String,
+) -> Result<(), String> {
+    Shortcut::from_str(&hotkey).map_err(|e| format!("Invalid shortcut: {e}"))?;
+
+    let mut candidate = state.settings.lock().unwrap().clone();
+    match which.as_str() {
+        "draw" => candidate.hotkey = hotkey,
+        "capture" => candidate.capture_hotkey = hotkey,
+        _ => return Err("Unknown hotkey target".to_string()),
+    }
+
+    register_hotkeys(&app, &candidate)?;
+
     let mut settings = state.settings.lock().unwrap();
-    settings.hotkey = hotkey;
+    *settings = candidate;
     persist_settings(&app, &settings);
     Ok(())
 }
 
-/// Start Live-Draw mode (used by the tray menu and the settings window).
 #[tauri::command]
 fn start_overlay(app: AppHandle) {
     show_overlay(&app);
 }
 
-/// Exit the overlay (ESC / toolbar close / after copy or save).
+#[tauri::command]
+fn start_capture(app: AppHandle) {
+    trigger_capture(&app);
+}
+
 #[tauri::command]
 fn stop_overlay(app: AppHandle) {
     hide_overlay(&app);
@@ -316,23 +407,19 @@ fn stop_overlay(app: AppHandle) {
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open / Settings", true, None::<&str>)?;
     let draw = MenuItem::with_id(app, "draw", "Start Drawing", true, None::<&str>)?;
+    let capture = MenuItem::with_id(app, "capture", "Screen Capture", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let exit = MenuItem::with_id(app, "exit", "Exit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &draw, &separator, &exit])?;
+    let menu = Menu::with_items(app, &[&open, &draw, &capture, &separator, &exit])?;
 
-    let icon: Image = app
-        .default_window_icon()
-        .cloned()
-        .ok_or_else(|| tauri::Error::AssetNotFound("default window icon".into()))?;
-
-    let _tray = TrayIconBuilder::with_id("main-tray")
-        .icon(icon)
+    let mut builder = TrayIconBuilder::with_id("main-tray")
         .tooltip("Draw on Screen")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open" => show_main(app),
             "draw" => show_overlay(app),
+            "capture" => trigger_capture(app),
             "exit" => app.exit(0),
             _ => {}
         })
@@ -345,9 +432,14 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             {
                 show_main(tray.app_handle());
             }
-        })
-        .build(app)?;
+        });
 
+    if let Some(icon) = app.default_window_icon().cloned() {
+        let icon: Image = icon;
+        builder = builder.icon(icon);
+    }
+
+    builder.build(app)?;
     Ok(())
 }
 
@@ -361,15 +453,25 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, _shortcut, event| {
-                    if event.state == ShortcutState::Pressed {
+                .with_handler(|app, shortcut, event| {
+                    if event.state != ShortcutState::Pressed {
+                        return;
+                    }
+                    let st = app.state::<AppState>();
+                    let is_draw = st.draw_sc.lock().unwrap().as_ref() == Some(shortcut);
+                    let is_capture = st.capture_sc.lock().unwrap().as_ref() == Some(shortcut);
+                    if is_draw {
                         toggle_overlay(app);
+                    } else if is_capture {
+                        trigger_capture(app);
                     }
                 })
                 .build(),
         )
         .manage(AppState {
             settings: Mutex::new(Settings::default()),
+            draw_sc: Mutex::new(None),
+            capture_sc: Mutex::new(None),
         })
         .invoke_handler(tauri::generate_handler![
             capture_screen,
@@ -378,18 +480,17 @@ pub fn run() {
             get_settings,
             set_hotkey,
             start_overlay,
+            start_capture,
             stop_overlay
         ])
         .setup(|app| {
             let handle = app.handle().clone();
 
-            // Load persisted settings into shared state.
             let settings = load_settings(&handle);
             *handle.state::<AppState>().settings.lock().unwrap() = settings.clone();
 
-            // Register the global hotkey (falling back to the default if invalid).
-            if register_hotkey(&handle, &settings.hotkey).is_err() {
-                let _ = register_hotkey(&handle, DEFAULT_HOTKEY);
+            if register_hotkeys(&handle, &settings).is_err() {
+                let _ = register_hotkeys(&handle, &Settings::default());
             }
 
             build_overlay(&handle)?;

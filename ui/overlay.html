@@ -13,8 +13,14 @@
   <!-- The drawing surface -->
   <canvas id="board"></canvas>
 
-  <!-- Hint shown briefly when overlay opens -->
-  <div id="hint">Press <b>ESC</b> to exit · Drag the grip to move the toolbar</div>
+  <!-- Full dim layer (region-select phase, before a selection exists) -->
+  <div id="dim"></div>
+  <!-- Selection rectangle (its huge box-shadow dims everything outside it) -->
+  <div id="selection"></div>
+  <div id="sizetag"></div>
+
+  <!-- Hint shown briefly -->
+  <div id="hint"></div>
 
   <!-- Floating toolbar -->
   <div id="toolbar" role="toolbar" aria-label="Drawing tools">
@@ -26,19 +32,25 @@
 
     <div class="group" id="tools">
       <button class="tool active" data-tool="pen" title="Pen (free draw)" aria-label="Pen">
-        <svg viewBox="0 0 24 24" fill="none"><path d="M4 20l4-1L19 8a2.1 2.1 0 0 0-3-3L5 16l-1 4z"/><path d="M14 7l3 3"/></svg>
+        <svg viewBox="0 0 24 24"><path d="M4 20l4-1L19 8a2.1 2.1 0 0 0-3-3L5 16l-1 4z"/><path d="M14 7l3 3"/></svg>
+      </button>
+      <button class="tool" data-tool="highlighter" title="Highlighter" aria-label="Highlighter">
+        <svg viewBox="0 0 24 24"><path d="M5 21l-1.5 0.5L4 19l2-2 2 2-3 2z"/><path d="M8 18l9-9 1.5 1.5a2 2 0 0 1 0 3L11 21l-3-3z" fill="none"/><path d="M14 7l3 3"/></svg>
+      </button>
+      <button class="tool" data-tool="text" title="Text" aria-label="Text">
+        <svg viewBox="0 0 24 24"><path d="M5 6h14"/><path d="M12 6v13"/><path d="M9 19h6"/></svg>
       </button>
       <button class="tool" data-tool="rect" title="Rectangle" aria-label="Rectangle">
-        <svg viewBox="0 0 24 24" fill="none"><rect x="4" y="6" width="16" height="12" rx="1.5"/></svg>
+        <svg viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1.5"/></svg>
       </button>
       <button class="tool" data-tool="ellipse" title="Circle / Ellipse" aria-label="Ellipse">
-        <svg viewBox="0 0 24 24" fill="none"><ellipse cx="12" cy="12" rx="8" ry="6"/></svg>
+        <svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="8" ry="6"/></svg>
       </button>
       <button class="tool" data-tool="line" title="Line" aria-label="Line">
-        <svg viewBox="0 0 24 24" fill="none"><path d="M5 19L19 5"/></svg>
+        <svg viewBox="0 0 24 24"><path d="M5 19L19 5"/></svg>
       </button>
       <button class="tool" data-tool="arrow" title="Arrow" aria-label="Arrow">
-        <svg viewBox="0 0 24 24" fill="none"><path d="M5 19L19 5"/><path d="M19 5h-6"/><path d="M19 5v6"/></svg>
+        <svg viewBox="0 0 24 24"><path d="M5 19L19 5"/><path d="M19 5h-6"/><path d="M19 5v6"/></svg>
       </button>
     </div>
 
@@ -49,7 +61,7 @@
         <input type="color" id="color" value="#ff3b30" />
         <span class="swatch-ring" id="swatch-ring"></span>
       </label>
-      <div class="size-wrap" title="Stroke width">
+      <div class="size-wrap" title="Stroke / text size">
         <input type="range" id="size" min="1" max="24" value="4" />
         <span id="size-label">4</span>
       </div>
@@ -59,34 +71,37 @@
 
     <div class="group">
       <button class="tool" id="undo" title="Undo (Ctrl+Z)" aria-label="Undo">
-        <svg viewBox="0 0 24 24" fill="none"><path d="M9 7L4 12l5 5"/><path d="M4 12h11a5 5 0 0 1 0 10h-1"/></svg>
+        <svg viewBox="0 0 24 24"><path d="M9 7L4 12l5 5"/><path d="M4 12h11a5 5 0 0 1 0 10h-1"/></svg>
       </button>
       <button class="tool" id="clear" title="Clear all" aria-label="Clear all">
-        <svg viewBox="0 0 24 24" fill="none"><path d="M5 7h14"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M7 7l1 13h8l1-13"/></svg>
+        <svg viewBox="0 0 24 24"><path d="M5 7h14"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M7 7l1 13h8l1-13"/></svg>
       </button>
     </div>
 
-    <span class="divider" id="div-capture"></span>
+    <span class="divider"></span>
 
     <div class="group" id="live-actions">
       <button class="tool action capture" id="capture" title="Capture screen" aria-label="Capture screen">
-        <svg viewBox="0 0 24 24" fill="none"><path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.2"/></svg>
+        <svg viewBox="0 0 24 24"><path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.2"/></svg>
       </button>
     </div>
 
     <div class="group" id="capture-actions" hidden>
+      <button class="tool action redo-region" id="reselect" title="Select region again" aria-label="Reselect region">
+        <svg viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3"/><path d="M16 4h3a1 1 0 0 1 1 1v3"/><path d="M20 16v3a1 1 0 0 1-1 1h-3"/><path d="M8 20H5a1 1 0 0 1-1-1v-3"/></svg>
+      </button>
       <button class="tool action copy" id="copy" title="Copy to clipboard" aria-label="Copy to clipboard">
-        <svg viewBox="0 0 24 24" fill="none"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>
+        <svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>
       </button>
       <button class="tool action save" id="save" title="Save to disk" aria-label="Save to disk">
-        <svg viewBox="0 0 24 24" fill="none"><path d="M5 3h11l3 3v15a0 0 0 0 1 0 0H5a0 0 0 0 1 0 0V3z"/><path d="M8 3v5h7V3"/><path d="M8 14h8v7H8z"/></svg>
+        <svg viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h7V3"/><path d="M8 14h8v7H8z"/></svg>
       </button>
     </div>
 
     <span class="divider"></span>
 
     <button class="tool exit" id="exit" title="Exit (ESC)" aria-label="Exit">
-      <svg viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg>
+      <svg viewBox="0 0 24 24"><path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg>
     </button>
   </div>
 
