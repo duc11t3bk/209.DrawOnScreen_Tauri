@@ -3,7 +3,8 @@
     "allow": [
       "PowerShell(Set-Location \"c:\\\\Users\\\\Admin\\\\Documents\\\\02_Project\\\\01_Repository\\\\209.DrawOnScreen_Tauri\\\\src-tauri\"; cargo build 2>&1 | Out-File -FilePath \"$env:TEMP\\\\dos_build.log\" -Encoding utf8; Write-Output \"EXITCODE=$LASTEXITCODE\"; Get-Content \"$env:TEMP\\\\dos_build.log\" -Tail 40)",
       "Read(//c/Users/Admin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tauri-plugin-global-shortcut-2.3.1/src/**)",
-      "Read(//c/Users/Admin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/global-hotkey-0.7.0/src/**)"
+      "Read(//c/Users/Admin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/global-hotkey-0.7.0/src/**)",
+      "Bash(cargo check *)"
     ]
   }
 }

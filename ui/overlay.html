@@ -73,18 +73,18 @@
       <button class="tool" id="undo" title="Undo (Ctrl+Z)" aria-label="Undo">
         <svg viewBox="0 0 24 24"><path d="M9 7L4 12l5 5"/><path d="M4 12h11a5 5 0 0 1 0 10h-1"/></svg>
       </button>
+      <button class="tool" id="redo" title="Redo (Ctrl+Y)" aria-label="Redo">
+        <svg viewBox="0 0 24 24"><path d="M15 7l5 5-5 5"/><path d="M20 12H9a5 5 0 0 0 0 10h1"/></svg>
+      </button>
       <button class="tool" id="clear" title="Clear all" aria-label="Clear all">
         <svg viewBox="0 0 24 24"><path d="M5 7h14"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M7 7l1 13h8l1-13"/></svg>
+      </button>
+      <button class="tool" id="minimize" title="Minimize overlay" aria-label="Minimize overlay">
+        <svg viewBox="0 0 24 24"><path d="M5 19h14"/></svg>
       </button>
     </div>
 
     <span class="divider"></span>
-
-    <div class="group" id="live-actions">
-      <button class="tool action capture" id="capture" title="Capture screen" aria-label="Capture screen">
-        <svg viewBox="0 0 24 24"><path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.2"/></svg>
-      </button>
-    </div>
 
     <div class="group" id="capture-actions" hidden>
       <button class="tool action redo-region" id="reselect" title="Select region again" aria-label="Reselect region">

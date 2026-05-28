@@ -23,6 +23,7 @@ const state = {
   color: colorInput.value,
   size: parseInt(sizeInput.value, 10),
   elements: [],
+  redoStack: [],
   current: null,
   drawing: false,
   dpr: window.devicePixelRatio || 1,
@@ -251,7 +252,10 @@ function finishStroke(e) {
     const c = state.current;
     const meaningful =
       c.tool === "pen" || c.tool === "highlighter" || Math.hypot(c.x1 - c.x0, c.y1 - c.y0) > 2;
-    if (meaningful) state.elements.push(c);
+    if (meaningful) {
+      state.elements.push(c);
+      state.redoStack.length = 0;
+    }
     state.current = null;
     redraw();
   }
@@ -420,6 +424,7 @@ function commitActiveEditor() {
   ta.remove();
   if (text.length) {
     state.elements.push({ tool: "text", color: meta.color, size: state.size, x: meta.x, y: meta.y, text, font: meta.font });
+    state.redoStack.length = 0;
     redraw();
   }
 }
@@ -452,14 +457,23 @@ sizeInput.addEventListener("input", () => {
 });
 
 document.getElementById("undo").addEventListener("click", undo);
+document.getElementById("redo").addEventListener("click", redo);
 document.getElementById("clear").addEventListener("click", clearAll);
+document.getElementById("minimize").addEventListener("click", () => invoke("minimize_overlay"));
 
 function undo() {
-  state.elements.pop();
+  const el = state.elements.pop();
+  if (el) state.redoStack.push(el);
+  redraw();
+}
+function redo() {
+  const el = state.redoStack.pop();
+  if (el) state.elements.push(el);
   redraw();
 }
 function clearAll() {
   state.elements = [];
+  state.redoStack = [];
   state.current = null;
   redraw();
 }
@@ -474,7 +488,6 @@ function setPhase(phase) {
   document.body.classList.toggle("capture", cap);
   document.body.classList.toggle("selecting", phase === "select");
   toolbar.hidden = phase === "select";
-  document.getElementById("live-actions").hidden = phase !== "live";
   document.getElementById("capture-actions").hidden = phase !== "annotate";
   updateSelectionUI();
 }
@@ -549,8 +562,6 @@ function exportComposite() {
   return out.toDataURL("image/png");
 }
 
-document.getElementById("capture").addEventListener("click", startCaptureFlow);
-
 document.getElementById("reselect").addEventListener("click", () => {
   clearAll();
   state.selection = null;
@@ -590,9 +601,12 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
     state.selection = { x: 0, y: 0, w: window.innerWidth, h: window.innerHeight };
     enterAnnotate();
-  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+  } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z") {
     e.preventDefault();
     undo();
+  } else if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "y" || (e.shiftKey && e.key.toLowerCase() === "z"))) {
+    e.preventDefault();
+    redo();
   }
 });
 

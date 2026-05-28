@@ -60,6 +60,10 @@ struct AppState {
     settings: Mutex<Settings>,
     draw_sc: Mutex<Option<Shortcut>>,
     capture_sc: Mutex<Option<Shortcut>>,
+    // True while the overlay is hidden via the toolbar "minimize" button.
+    // Restoring from this state must preserve the drawing — so show_overlay
+    // skips emitting overlay:start when this flag is set.
+    minimized: Mutex<bool>,
 }
 
 fn settings_path(app: &AppHandle) -> PathBuf {
@@ -172,17 +176,33 @@ fn size_overlay_to_virtual(win: &WebviewWindow) {
 
 fn show_overlay(app: &AppHandle) {
     if let Some(win) = app.get_webview_window(OVERLAY_LABEL) {
+        let was_minimized = std::mem::replace(
+            &mut *app.state::<AppState>().minimized.lock().unwrap(),
+            false,
+        );
         size_overlay_to_virtual(&win);
         let _ = win.show();
         let _ = win.set_always_on_top(true);
         let _ = win.set_focus();
-        let _ = win.emit("overlay:start", ());
+        if !was_minimized {
+            let _ = win.emit("overlay:start", ());
+        }
     }
 }
 
 fn hide_overlay(app: &AppHandle) {
     if let Some(win) = app.get_webview_window(OVERLAY_LABEL) {
+        *app.state::<AppState>().minimized.lock().unwrap() = false;
         let _ = win.emit("overlay:stop", ());
+        let _ = win.hide();
+    }
+}
+
+/// Hide the overlay without tearing down its drawing state, so the user can
+/// interact with the desktop and later restore via the global hotkey or tray.
+fn minimize_overlay_inner(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window(OVERLAY_LABEL) {
+        *app.state::<AppState>().minimized.lock().unwrap() = true;
         let _ = win.hide();
     }
 }
@@ -289,6 +309,7 @@ async fn capture_screen(app: AppHandle) -> Result<CaptureResult, String> {
 
     // Always restore the overlay, even on failure.
     if let Some(win) = app.get_webview_window(OVERLAY_LABEL) {
+        *app.state::<AppState>().minimized.lock().unwrap() = false;
         size_overlay_to_virtual(&win);
         let _ = win.show();
         let _ = win.set_always_on_top(true);
@@ -323,18 +344,35 @@ async fn copy_image(data: String) -> Result<(), String> {
 async fn save_image(app: AppHandle, data: String) -> Result<bool, String> {
     let bytes = decode_data_url(&data)?;
 
+    // The overlay is always-on-top; the native save dialog would otherwise be
+    // hidden behind it. Lower the overlay for the duration of the dialog.
+    if let Some(win) = app.get_webview_window(OVERLAY_LABEL) {
+        let _ = win.set_always_on_top(false);
+    }
+
     let (tx, rx) = std::sync::mpsc::channel();
-    app.dialog()
+    let mut builder = app.dialog()
         .file()
         .set_title("Save annotated screenshot")
         .set_file_name("annotation.png")
         .add_filter("PNG Image", &["png"])
-        .add_filter("JPEG Image", &["jpg", "jpeg"])
-        .save_file(move |path| {
-            let _ = tx.send(path);
-        });
+        .add_filter("JPEG Image", &["jpg", "jpeg"]);
+    if let Some(win) = app.get_webview_window(OVERLAY_LABEL) {
+        builder = builder.set_parent(&win);
+    }
+    builder.save_file(move |path| {
+        let _ = tx.send(path);
+    });
 
-    let Some(file_path) = rx.recv().map_err(|e| e.to_string())? else {
+    let recv_result = rx.recv().map_err(|e| e.to_string());
+
+    // Restore the overlay's always-on-top state regardless of outcome.
+    if let Some(win) = app.get_webview_window(OVERLAY_LABEL) {
+        let _ = win.set_always_on_top(true);
+        let _ = win.set_focus();
+    }
+
+    let Some(file_path) = recv_result? else {
         return Ok(false);
     };
     let path = file_path.into_path().map_err(|e| e.to_string())?;
@@ -398,6 +436,11 @@ fn start_capture(app: AppHandle) {
 #[tauri::command]
 fn stop_overlay(app: AppHandle) {
     hide_overlay(&app);
+}
+
+#[tauri::command]
+fn minimize_overlay(app: AppHandle) {
+    minimize_overlay_inner(&app);
 }
 
 // ---------------------------------------------------------------------------
@@ -472,6 +515,7 @@ pub fn run() {
             settings: Mutex::new(Settings::default()),
             draw_sc: Mutex::new(None),
             capture_sc: Mutex::new(None),
+            minimized: Mutex::new(false),
         })
         .invoke_handler(tauri::generate_handler![
             capture_screen,
@@ -481,7 +525,8 @@ pub fn run() {
             set_hotkey,
             start_overlay,
             start_capture,
-            stop_overlay
+            stop_overlay,
+            minimize_overlay
         ])
         .setup(|app| {
             let handle = app.handle().clone();

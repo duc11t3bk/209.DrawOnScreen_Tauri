@@ -2,7 +2,7 @@
 name = "draw-on-screen"
 version = "1.0.0"
 description = "Desktop Screen Drawing & Capture Application"
-authors = ["you"]
+authors = ["duc11t3bk@gmail.com"]
 edition = "2021"
 rust-version = "1.77"
 

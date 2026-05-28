@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "DrawOnScreen",
+  "productName": "DrawCaptureOnScreen",
   "version": "1.0.0",
-  "identifier": "com.drawonscreen.app",
+  "identifier": "com.drawcaptureonscreen.app",
   "build": {
     "frontendDist": "../ui"
   },
@@ -11,12 +11,12 @@
     "windows": [
       {
         "label": "main",
-        "title": "Draw on Screen — Settings",
+        "title": "209.DrawCapture on Screen — Settings",
         "url": "index.html",
-        "width": 460,
-        "height": 600,
-        "minWidth": 420,
-        "minHeight": 520,
+        "width": 610,
+        "height": 686,
+        "minWidth": 610,
+        "minHeight": 686,
         "resizable": true,
         "center": true,
         "visible": true,
