@@ -6,6 +6,7 @@ const { listen } = window.__TAURI__.event;
 const board = document.getElementById("board");
 const ctx = board.getContext("2d");
 const shot = document.getElementById("shot");
+const shotCtx = shot.getContext("2d");
 const dim = document.getElementById("dim");
 const selBox = document.getElementById("selection");
 const sizetag = document.getElementById("sizetag");
@@ -308,6 +309,7 @@ function finishSelection(e) {
 function enterAnnotate() {
   setPhase("annotate");
   positionToolbarNearSelection();
+  showHint("<b>Ctrl+C</b> copy · <b>Ctrl+S</b> save · <b>Ctrl+R</b> reselect · <b>Del</b> clear");
 }
 
 function showSelectionBox() {
@@ -495,7 +497,8 @@ function setPhase(phase) {
 function resetSession() {
   cancelTextEditor();
   clearAll();
-  shot.removeAttribute("src");
+  shot.width = 0;
+  shot.height = 0;
   state.shotW = 0;
   state.shotH = 0;
   state.selection = null;
@@ -519,10 +522,8 @@ async function startCaptureFlow() {
   cancelTextEditor();
   toolbar.hidden = true;
   try {
-    const res = await invoke("capture_screen");
-    await loadShot(res.data_url);
-    state.shotW = res.width;
-    state.shotH = res.height;
+    const buf = await invoke("capture_screen");
+    drawShot(buf);
     clearAll();
     state.selection = null;
     resetToolbarPosition();
@@ -533,14 +534,19 @@ async function startCaptureFlow() {
     console.error("capture failed", err);
     setPhase("live");
   }
+  invoke("reveal_overlay");
 }
 
-function loadShot(dataUrl) {
-  return new Promise((resolve, reject) => {
-    shot.onload = () => resolve();
-    shot.onerror = reject;
-    shot.src = dataUrl;
-  });
+// buf layout: [width u32 LE][height u32 LE][RGBA pixels]
+function drawShot(buf) {
+  const dv = new DataView(buf);
+  const w = dv.getUint32(0, true);
+  const h = dv.getUint32(4, true);
+  shot.width = w;
+  shot.height = h;
+  shotCtx.putImageData(new ImageData(new Uint8ClampedArray(buf, 8, w * h * 4), w, h), 0, 0);
+  state.shotW = w;
+  state.shotH = h;
 }
 
 // Composite the frozen screenshot + annotations, cropped to the selection.
@@ -555,38 +561,53 @@ function exportComposite() {
   out.width = sw;
   out.height = sh;
   const c = out.getContext("2d");
-  if (shot.getAttribute("src")) {
+  if (state.shotW) {
     c.drawImage(shot, sel.x * rShot, sel.y * rShot, sel.w * rShot, sel.h * rShot, 0, 0, sw, sh);
   }
   c.drawImage(board, sel.x * rBoard, sel.y * rBoard, sel.w * rBoard, sel.h * rBoard, 0, 0, sw, sh);
   return out.toDataURL("image/png");
 }
 
-document.getElementById("reselect").addEventListener("click", () => {
+document.getElementById("reselect").addEventListener("click", reselectRegion);
+document.getElementById("copy").addEventListener("click", copyToClipboard);
+document.getElementById("save").addEventListener("click", saveToDisk);
+
+function reselectRegion() {
   clearAll();
   state.selection = null;
   resetToolbarPosition();
   setPhase("select");
   showHint("Drag to select a region · <b>Enter</b> = full screen");
-});
+}
 
-document.getElementById("copy").addEventListener("click", async () => {
+// Guards against a second copy/save (e.g. key auto-repeat) while one is in flight.
+let exporting = false;
+
+async function copyToClipboard() {
+  if (exporting) return;
+  exporting = true;
   try {
     await invoke("copy_image", { data: exportComposite() });
   } catch (err) {
     console.error("copy failed", err);
+  } finally {
+    exporting = false;
   }
   invoke("stop_overlay");
-});
+}
 
-document.getElementById("save").addEventListener("click", async () => {
+async function saveToDisk() {
+  if (exporting) return;
+  exporting = true;
   try {
     const saved = await invoke("save_image", { data: exportComposite() });
     if (saved) invoke("stop_overlay");
   } catch (err) {
     console.error("save failed", err);
+  } finally {
+    exporting = false;
   }
-});
+}
 
 document.getElementById("exit").addEventListener("click", () => invoke("stop_overlay"));
 
@@ -594,6 +615,8 @@ document.getElementById("exit").addEventListener("click", () => invoke("stop_ove
 // Keyboard
 // ---------------------------------------------------------------------------
 window.addEventListener("keydown", (e) => {
+  const mod = e.ctrlKey || e.metaKey;
+  const key = e.key.toLowerCase();
   if (e.key === "Escape") {
     e.preventDefault();
     invoke("stop_overlay");
@@ -601,12 +624,27 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
     state.selection = { x: 0, y: 0, w: window.innerWidth, h: window.innerHeight };
     enterAnnotate();
-  } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z") {
+  } else if (mod && !e.shiftKey && key === "z") {
     e.preventDefault();
     undo();
-  } else if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "y" || (e.shiftKey && e.key.toLowerCase() === "z"))) {
+  } else if (mod && (key === "y" || (e.shiftKey && key === "z"))) {
     e.preventDefault();
     redo();
+  } else if (state.phase !== "select" && e.key === "Delete") {
+    e.preventDefault();
+    clearAll();
+  } else if (state.phase === "annotate" && mod && !e.shiftKey && key === "r") {
+    e.preventDefault();
+    reselectRegion();
+  } else if (state.phase === "annotate" && mod && !e.shiftKey && key === "c") {
+    e.preventDefault();
+    if (!e.repeat) copyToClipboard();
+  } else if (state.phase === "annotate" && mod && !e.shiftKey && key === "s") {
+    e.preventDefault();
+    if (!e.repeat) saveToDisk();
+  } else if (mod && key === "r") {
+    // Block WebView reload, which would wipe the overlay.
+    e.preventDefault();
   }
 });
 
@@ -645,6 +683,51 @@ window.addEventListener("keydown", (e) => {
   };
   handle.addEventListener("pointerup", stop);
   handle.addEventListener("pointercancel", stop);
+})();
+
+// ---------------------------------------------------------------------------
+// Tooltips (custom, so they stay under the button on multi-monitor setups)
+// ---------------------------------------------------------------------------
+(function setupTooltips() {
+  const tip = document.getElementById("tooltip");
+  toolbar.querySelectorAll("[title]").forEach((el) => {
+    el.dataset.tip = el.getAttribute("title");
+    el.removeAttribute("title");
+  });
+
+  let timer = null;
+  const hide = () => {
+    clearTimeout(timer);
+    tip.classList.remove("show");
+  };
+  const show = (el) => {
+    tip.textContent = el.dataset.tip;
+    const r = el.getBoundingClientRect();
+    const tw = tip.offsetWidth;
+    const th = tip.offsetHeight;
+    let left = r.left + r.width / 2 - tw / 2;
+    let top = r.bottom + 8;
+    if (top + th > window.innerHeight - 4) top = r.top - th - 8;
+    left = Math.max(4, Math.min(window.innerWidth - tw - 4, left));
+    tip.style.left = left + "px";
+    tip.style.top = top + "px";
+    tip.classList.add("show");
+  };
+
+  toolbar.addEventListener("pointerover", (e) => {
+    const el = e.target.closest("[data-tip]");
+    if (!el || el.contains(e.relatedTarget)) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => show(el), 400);
+  });
+  toolbar.addEventListener("pointerout", (e) => {
+    const el = e.target.closest("[data-tip]");
+    if (el && el.contains(e.relatedTarget)) return;
+    hide();
+  });
+  toolbar.addEventListener("pointerdown", hide);
+  // Shortcuts may hide the toolbar while a tooltip is visible.
+  window.addEventListener("keydown", hide);
 })();
 
 // ---------------------------------------------------------------------------

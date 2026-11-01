@@ -8,7 +8,7 @@
 </head>
 <body>
   <!-- Frozen screenshot shown only in Capture Mode -->
-  <img id="shot" alt="" draggable="false" />
+  <canvas id="shot"></canvas>
 
   <!-- The drawing surface -->
   <canvas id="board"></canvas>
@@ -21,6 +21,9 @@
 
   <!-- Hint shown briefly -->
   <div id="hint"></div>
+
+  <!-- In-page tooltip (native title tooltips mis-position across monitors) -->
+  <div id="tooltip" role="tooltip"></div>
 
   <!-- Floating toolbar -->
   <div id="toolbar" role="toolbar" aria-label="Drawing tools">
@@ -76,7 +79,7 @@
       <button class="tool" id="redo" title="Redo (Ctrl+Y)" aria-label="Redo">
         <svg viewBox="0 0 24 24"><path d="M15 7l5 5-5 5"/><path d="M20 12H9a5 5 0 0 0 0 10h1"/></svg>
       </button>
-      <button class="tool" id="clear" title="Clear all" aria-label="Clear all">
+      <button class="tool" id="clear" title="Clear all (Delete)" aria-label="Clear all">
         <svg viewBox="0 0 24 24"><path d="M5 7h14"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M7 7l1 13h8l1-13"/></svg>
       </button>
       <button class="tool" id="minimize" title="Minimize overlay" aria-label="Minimize overlay">
@@ -87,13 +90,13 @@
     <span class="divider"></span>
 
     <div class="group" id="capture-actions" hidden>
-      <button class="tool action redo-region" id="reselect" title="Select region again" aria-label="Reselect region">
+      <button class="tool action redo-region" id="reselect" title="Select region again (Ctrl+R)" aria-label="Reselect region">
         <svg viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3"/><path d="M16 4h3a1 1 0 0 1 1 1v3"/><path d="M20 16v3a1 1 0 0 1-1 1h-3"/><path d="M8 20H5a1 1 0 0 1-1-1v-3"/></svg>
       </button>
-      <button class="tool action copy" id="copy" title="Copy to clipboard" aria-label="Copy to clipboard">
+      <button class="tool action copy" id="copy" title="Copy to clipboard (Ctrl+C)" aria-label="Copy to clipboard">
         <svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>
       </button>
-      <button class="tool action save" id="save" title="Save to disk" aria-label="Save to disk">
+      <button class="tool action save" id="save" title="Save to disk (Ctrl+S)" aria-label="Save to disk">
         <svg viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h7V3"/><path d="M8 14h8v7H8z"/></svg>
       </button>
     </div>

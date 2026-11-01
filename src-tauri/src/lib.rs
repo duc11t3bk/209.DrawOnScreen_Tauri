@@ -126,6 +126,8 @@ fn build_overlay(app: &AppHandle) -> tauri::Result<()> {
         .title("Draw Overlay")
         .transparent(true)
         .decorations(false)
+        // Undecorated windows with a shadow get extra invisible frame insets on Windows.
+        .shadow(false)
         .always_on_top(true)
         .skip_taskbar(true)
         .resizable(false)
@@ -174,16 +176,20 @@ fn size_overlay_to_virtual(win: &WebviewWindow) {
     ));
 }
 
+fn present_overlay(app: &AppHandle, win: &WebviewWindow) {
+    *app.state::<AppState>().minimized.lock().unwrap() = false;
+    size_overlay_to_virtual(win);
+    let _ = win.show();
+    // Windows may clamp/rescale the window when it becomes visible; re-apply.
+    size_overlay_to_virtual(win);
+    let _ = win.set_always_on_top(true);
+    let _ = win.set_focus();
+}
+
 fn show_overlay(app: &AppHandle) {
     if let Some(win) = app.get_webview_window(OVERLAY_LABEL) {
-        let was_minimized = std::mem::replace(
-            &mut *app.state::<AppState>().minimized.lock().unwrap(),
-            false,
-        );
-        size_overlay_to_virtual(&win);
-        let _ = win.show();
-        let _ = win.set_always_on_top(true);
-        let _ = win.set_focus();
+        let was_minimized = *app.state::<AppState>().minimized.lock().unwrap();
+        present_overlay(app, &win);
         if !was_minimized {
             let _ = win.emit("overlay:start", ());
         }
@@ -245,78 +251,64 @@ fn decode_data_url(data: &str) -> Result<Vec<u8>, String> {
 // Tauri commands
 // ---------------------------------------------------------------------------
 
-#[derive(Serialize)]
-struct CaptureResult {
-    data_url: String,
-    width: u32,
-    height: u32,
+/// Screenshot every monitor and composite them onto one virtual-desktop image.
+/// Returns raw binary `[width u32 LE][height u32 LE][RGBA...]`; skipping
+/// PNG/base64 encoding keeps capture near-instant.
+/// The overlay stays hidden; the frontend calls `reveal_overlay` once drawn.
+#[tauri::command]
+async fn capture_screen(app: AppHandle) -> Result<tauri::ipc::Response, String> {
+    if let Some(win) = app.get_webview_window(OVERLAY_LABEL) {
+        if win.is_visible().unwrap_or(false) {
+            let _ = win.hide();
+            // Let the compositor actually remove our (transparent) window first.
+            std::thread::sleep(std::time::Duration::from_millis(140));
+        }
+    }
+
+    let monitors = xcap::Monitor::all().map_err(|e| e.to_string())?;
+    if monitors.is_empty() {
+        return Err("No monitor found".to_string());
+    }
+
+    let mut shots = Vec::with_capacity(monitors.len());
+    for m in &monitors {
+        let x = m.x().map_err(|e| e.to_string())?;
+        let y = m.y().map_err(|e| e.to_string())?;
+        let img = m.capture_image().map_err(|e| e.to_string())?;
+        shots.push((x, y, img.width() as usize, img.height() as usize, img.into_raw()));
+    }
+
+    // Virtual-desktop bounds (physical pixels).
+    let min_x = shots.iter().map(|s| s.0).min().unwrap();
+    let min_y = shots.iter().map(|s| s.1).min().unwrap();
+    let max_x = shots.iter().map(|s| s.0 + s.2 as i32).max().unwrap();
+    let max_y = shots.iter().map(|s| s.1 + s.3 as i32).max().unwrap();
+    let vw = (max_x - min_x).max(1) as usize;
+    let vh = (max_y - min_y).max(1) as usize;
+
+    let stride = vw * 4;
+    let mut buf = vec![0u8; 8 + stride * vh];
+    buf[0..4].copy_from_slice(&(vw as u32).to_le_bytes());
+    buf[4..8].copy_from_slice(&(vh as u32).to_le_bytes());
+    for (x, y, iw, ih, raw) in &shots {
+        let ox = (x - min_x) as usize;
+        let oy = (y - min_y) as usize;
+        let row_len = (*iw).min(vw - ox) * 4;
+        for r in 0..(*ih).min(vh - oy) {
+            let src = &raw[r * iw * 4..r * iw * 4 + row_len];
+            let dst = 8 + (oy + r) * stride + ox * 4;
+            buf[dst..dst + row_len].copy_from_slice(src);
+        }
+    }
+
+    Ok(tauri::ipc::Response::new(buf))
 }
 
-/// Hide the overlay, screenshot every monitor and composite them onto a single
-/// virtual-desktop image, then restore the overlay and return a PNG data URL.
 #[tauri::command]
-async fn capture_screen(app: AppHandle) -> Result<CaptureResult, String> {
+fn reveal_overlay(app: AppHandle) {
     if let Some(win) = app.get_webview_window(OVERLAY_LABEL) {
-        let _ = win.hide();
+        present_overlay(&app, &win);
     }
-    // Let the compositor actually remove our (transparent) window first.
-    std::thread::sleep(std::time::Duration::from_millis(140));
-
-    let result = (|| -> Result<CaptureResult, String> {
-        let monitors = xcap::Monitor::all().map_err(|e| e.to_string())?;
-        if monitors.is_empty() {
-            return Err("No monitor found".to_string());
-        }
-
-        // Virtual-desktop bounds (physical pixels).
-        let (mut min_x, mut min_y) = (i32::MAX, i32::MAX);
-        let (mut max_x, mut max_y) = (i32::MIN, i32::MIN);
-        for m in &monitors {
-            let x = m.x().map_err(|e| e.to_string())?;
-            let y = m.y().map_err(|e| e.to_string())?;
-            let w = m.width().map_err(|e| e.to_string())? as i32;
-            let h = m.height().map_err(|e| e.to_string())? as i32;
-            min_x = min_x.min(x);
-            min_y = min_y.min(y);
-            max_x = max_x.max(x + w);
-            max_y = max_y.max(y + h);
-        }
-        let (vw, vh) = ((max_x - min_x) as u32, (max_y - min_y) as u32);
-
-        let mut composite = image::RgbaImage::new(vw.max(1), vh.max(1));
-        for m in &monitors {
-            let x = m.x().map_err(|e| e.to_string())?;
-            let y = m.y().map_err(|e| e.to_string())?;
-            let shot = m.capture_image().map_err(|e| e.to_string())?;
-            let (iw, ih) = (shot.width(), shot.height());
-            // Decouple xcap's `image` version from ours via raw RGBA bytes.
-            let mono = image::RgbaImage::from_raw(iw, ih, shot.into_raw())
-                .ok_or_else(|| "Invalid screenshot buffer".to_string())?;
-            image::imageops::overlay(&mut composite, &mono, (x - min_x) as i64, (y - min_y) as i64);
-        }
-
-        let mut png = std::io::Cursor::new(Vec::new());
-        image::DynamicImage::ImageRgba8(composite)
-            .write_to(&mut png, image::ImageFormat::Png)
-            .map_err(|e| e.to_string())?;
-
-        Ok(CaptureResult {
-            data_url: format!("data:image/png;base64,{}", STANDARD.encode(png.get_ref())),
-            width: vw,
-            height: vh,
-        })
-    })();
-
-    // Always restore the overlay, even on failure.
-    if let Some(win) = app.get_webview_window(OVERLAY_LABEL) {
-        *app.state::<AppState>().minimized.lock().unwrap() = false;
-        size_overlay_to_virtual(&win);
-        let _ = win.show();
-        let _ = win.set_always_on_top(true);
-        let _ = win.set_focus();
-    }
-
-    result
 }
 
 /// Copy a PNG (data URL) to the OS clipboard as an image.
@@ -519,6 +511,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             capture_screen,
+            reveal_overlay,
             copy_image,
             save_image,
             get_settings,
@@ -543,6 +536,15 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            // Spanning monitors with different DPI makes Windows shrink the overlay
+            // to its "suggested" rect; force it back to the full virtual desktop.
+            if window.label() == OVERLAY_LABEL {
+                if let WindowEvent::ScaleFactorChanged { .. } = event {
+                    if let Some(win) = window.app_handle().get_webview_window(OVERLAY_LABEL) {
+                        size_overlay_to_virtual(&win);
+                    }
+                }
+            }
             // Closing the settings window hides it to the tray instead of quitting.
             if window.label() == MAIN_LABEL {
                 if let WindowEvent::CloseRequested { api, .. } = event {
